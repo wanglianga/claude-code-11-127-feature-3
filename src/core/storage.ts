@@ -7,10 +7,12 @@
  */
 
 import type { Project } from './project';
+import type { SessionSnapshot } from './interp/session';
 
 const DB_NAME = 'glyph-workbench';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE = 'projects';
+const INTERP_STORE = 'interpSessions';
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -23,6 +25,10 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE)) {
         db.createObjectStore(STORE, { keyPath: 'id' });
       }
+      // v2：双母版插值会话库（旧库 v1 平滑升级，工程数据不动）
+      if (!db.objectStoreNames.contains(INTERP_STORE)) {
+        db.createObjectStore(INTERP_STORE, { keyPath: 'id' });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -30,12 +36,12 @@ function openDb(): Promise<IDBDatabase> {
   return dbPromise;
 }
 
-function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>, storeName = STORE): Promise<T> {
   return openDb().then(
     (db) =>
       new Promise<T>((resolve, reject) => {
-        const t = db.transaction(STORE, mode);
-        const req = run(t.objectStore(STORE));
+        const t = db.transaction(storeName, mode);
+        const req = run(t.objectStore(storeName));
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
       }),
@@ -75,6 +81,52 @@ export function projectFromJson(text: string): Project {
     name: data.name ?? '导入的工程',
     glyphs: data.glyphs,
     formatVersion: data.formatVersion ?? 1,
+    updatedAt: data.updatedAt ?? Date.now(),
+  };
+}
+
+// ===== 双母版插值会话持久化（独立对象库，JSON 安全结构） =====
+
+export async function saveInterpSession(snap: SessionSnapshot): Promise<void> {
+  await tx('readwrite', (s) => s.put(snap), INTERP_STORE);
+}
+
+export async function loadInterpSessions(): Promise<SessionSnapshot[]> {
+  return tx('readonly', (s) => s.getAll() as IDBRequest<SessionSnapshot[]>, INTERP_STORE);
+}
+
+export async function loadInterpSession(id: string): Promise<SessionSnapshot | undefined> {
+  return tx('readonly', (s) => s.get(id) as IDBRequest<SessionSnapshot | undefined>, INTERP_STORE);
+}
+
+export async function deleteInterpSession(id: string): Promise<void> {
+  await tx('readwrite', (s) => s.delete(id), INTERP_STORE);
+}
+
+/** 会话快照导出为 JSON（含母版几何、锁定、已确认映射与验证簿） */
+export function interpSessionToJson(snap: SessionSnapshot): string {
+  return JSON.stringify({ kind: 'glyph-workbench-interp-session', ...snap }, null, 2);
+}
+
+/** 会话快照导入（结构校验） */
+export function interpSessionFromJson(text: string): SessionSnapshot {
+  const data = JSON.parse(text) as SessionSnapshot & { kind?: string };
+  if (!data.id || !data.light || !data.bold || !Array.isArray(data.light.contours)) {
+    throw new Error('不是有效的插值会话文件');
+  }
+  return {
+    id: data.id,
+    name: data.name ?? '导入的插值会话',
+    scenarioId: data.scenarioId ?? 'custom',
+    light: data.light,
+    bold: data.bold,
+    locks: Array.isArray(data.locks) ? data.locks : [],
+    lockPast: Array.isArray(data.lockPast) ? data.lockPast : [],
+    budgetLimit: typeof data.budgetLimit === 'number' ? data.budgetLimit : 200000,
+    confirmed: data.confirmed ?? null,
+    confirmedKey: data.confirmedKey ?? null,
+    ledger: Array.isArray(data.ledger) ? data.ledger : [],
+    activeT: typeof data.activeT === 'number' ? data.activeT : 0.5,
     updatedAt: data.updatedAt ?? Date.now(),
   };
 }

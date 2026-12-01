@@ -11,11 +11,13 @@ import MetricsPanel from './components/MetricsPanel';
 import SamplePanel from './components/SamplePanel';
 import CheckPanel from './components/CheckPanel';
 import ExportPanel from './components/ExportPanel';
+import InterpPanel from './components/interp/InterpPanel';
 import * as model from './core/model';
 
-type Tab = 'metrics' | 'sample' | 'check' | 'export';
+type Tab = 'metrics' | 'sample' | 'check' | 'export' | 'interp';
 
 const TABS: { key: Tab; label: string }[] = [
+  { key: 'interp', label: '母版插值' },
   { key: 'metrics', label: '度量/轮廓' },
   { key: 'sample', label: '样句' },
   { key: 'check', label: '自检' },
@@ -24,7 +26,7 @@ const TABS: { key: Tab; label: string }[] = [
 
 export default function App() {
   const wb = useWorkbench();
-  const [tab, setTab] = useState<Tab>('metrics');
+  const [tab, setTab] = useState<Tab>('interp');
   const g = wb.draft.glyph;
   const m = model.metricsOf(g);
   const issues = model.validateForPublish(g);
@@ -155,6 +157,7 @@ export default function App() {
             ))}
           </div>
           <div className="tab-panel">
+            {tab === 'interp' && <InterpPanel />}
             {tab === 'metrics' && <MetricsPanel wb={wb} />}
             {tab === 'sample' && <SamplePanel wb={wb} />}
             {tab === 'check' && <CheckPanel wb={wb} />}

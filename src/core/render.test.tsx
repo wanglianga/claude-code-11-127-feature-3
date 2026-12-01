@@ -7,7 +7,12 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import GlyphSvg from '../components/GlyphSvg';
 import SampleLine from '../components/SampleLine';
+import MasterOverlaySvg from '../components/interp/MasterOverlaySvg';
 import { makeRing, makeSquare } from './samples';
+import { makeThreeHolePair } from './interp/sampleMasters';
+import { validateMasters } from './interp/admission';
+import { matchBranchBound } from './interp/matching';
+import { correspondenceLines } from './interp/interpolate';
 import { glyphPathData } from './svg';
 
 describe('React 组件服务端渲染', () => {
@@ -36,5 +41,20 @@ describe('React 组件服务端渲染', () => {
     const html = renderToStaticMarkup(<GlyphSvg glyph={ring} />);
     // 两个 M（moveto）对应两个独立轮廓
     expect((html.match(/M /g) ?? []).length).toBe(2);
+  });
+
+  it('母版叠加组件渲染双路径与对应线（确认映射后）', () => {
+    const pair = makeThreeHolePair();
+    const report = validateMasters(pair.light, pair.bold);
+    const sol = matchBranchBound(report, []).solution;
+    const lines = correspondenceLines(pair.light, pair.bold, sol);
+    const html = renderToStaticMarkup(
+      <MasterOverlaySvg light={pair.light} bold={pair.bold} solution={sol} lines={lines} />,
+    );
+    expect(html).toContain('<svg');
+    // 细、粗两个母版各一条 path
+    expect(html.match(/<path/g)?.length).toBe(2);
+    // 对应线数量 = 端点+控制点（4 轮廓 × 4 段 × 2 = 32）
+    expect(html.match(/<line/g)?.length).toBe(32);
   });
 });
